@@ -130,6 +130,10 @@ def _bay_step(intent: dict[str, Any], operator: dict[str, Any], store: LabStore)
             return None, f"The requested slot lasts {(end - start) / 60:g} hours, but the request asks for {hours} hours."
         if start < rules["BAY_OPEN_HOUR_START"] * 60 or end > rules["BAY_OPEN_HOUR_END"] * 60:
             return None, f"The requested slot falls outside bay hours {rules['BAY_OPEN_HOUR_START']:02d}:00-{rules['BAY_OPEN_HOUR_END']:02d}:00."
+        if requested_bay:
+            conflicts = store.check_booking(requested_bay["bay_id"], intent["slot"], start, end)
+            if conflicts:
+                return None, f"{requested_bay['bay_id']} is already booked during {intent['slot']}, so it cannot be booked for that time. Please choose a different time or bay."
         if not requested_bay:
             available = [bay for bay in ordered_bays if not store.check_booking(bay["bay_id"], intent["slot"], start, end)]
             if available:
