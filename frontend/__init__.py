@@ -1,0 +1,1 @@
+"""LabServe Streamlit console."""

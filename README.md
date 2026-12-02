@@ -1,179 +1,51 @@
-# LabServe — Synthetic Fabrication Planner
+# LabServe
 
-> *Los Angeles, 2049. The Foundry builds synthetics, but its operational records are
-> scattered across legacy spreadsheets and unverified logs. LabServe restores order.*
+LabServe is a rule-enforced planning and execution workspace for a fabrication lab. Operators submit a plain-language request; the system checks clearance, stock, budgets, opening hours, and bay conflicts before changing lab state.
 
-An autonomous AI agent that ingests raw fabrication requests and turns them into
-**validated, rule-checked execution plans** using **Model Context Protocol (MCP)**
-and **LangGraph**.
+The project implements the features in the team abstract: six deterministic MCP tools and a live rulebook resource, a LangGraph planner/executor, cost-aware planning, substitute recovery, bay arbitration, Chief approval for purchases above ₹2,000, persistent pause/resume, resettable seed data, live rule updates, prompt-injection resistance, and an append-only audit trail.
 
----
+## Run locally
 
-## Architecture
+Use the Python already installed on your computer (3.11 or newer). In PowerShell:
 
-```
-┌────────────────────────────────────────────────────────────┐
-│                     User Request                           │
-└──────────────────────┬─────────────────────────────────────┘
-                       ▼
-              ┌────────────────┐
-              │  Voight-Kampff │ ← Jailbreak resistance
-              │    Guard       │
-              └───────┬────────┘
-                      ▼
-              ┌────────────────┐
-              │    Planner     │ ← LLM-powered planning (Gemini)
-              │    Node        │◄──────────────────┐
-              └───────┬────────┘                   │
-                      ▼                            │
-              ┌────────────────┐           ┌───────┴──────┐
-              │   Executor     │──refused──►│  Replanner   │
-              │    Node        │           │  (dynamic)   │
-              └───────┬────────┘           └──────────────┘
-                      │
-           ┌──────────┼──────────┐
-           ▼          ▼          ▼
-    ┌──────────┐ ┌─────────┐ ┌──────────┐
-    │  Bay     │ │ Cost    │ │ Human    │
-    │ Arbiter  │ │Optimizer│ │ Approval │ ← Chief's sign-off (>₹2000)
-    └──────────┘ └─────────┘ └──────────┘
-                      │
-                      ▼
-        ┌──────────────────────────┐
-        │  MCP Server (The Foundry)│
-        ├──────────────────────────┤
-        │  • inventory_search      │
-        │  • check_operator_clear. │
-        │  • borrow_part           │
-        │  • return_part           │
-        │  • book_bay              │
-        │  • order_parts           │
-        │  • check_budget          │
-        │  ─────────────────────── │
-        │  📜 Rulebook Resource    │
-        └──────────────────────────┘
+```powershell
+python --version
+python -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-## Features
+Gemini is optional. Add a Google API key to `.env` to use structured language extraction. Without it, LabServe uses its local parser and keeps all rule checks, cost comparison, and state changes deterministic.
 
-### Core
-- **MCP Server** with 7+ tools + rulebook resource
-- **LangGraph** multi-node agent with planner/executor architecture
-- **10 operational rules** enforced at the tool level with explicit refusal messages
-- **Dynamic replanning** when tools refuse requests
-- **Human-in-the-loop** approval for purchases >₹2,000
-- **Checkpoint persistence** — pause/resume with full state
+Start the API in one terminal:
 
-### Advanced
-- **Bay Arbiter** — resolves resource contention between competing bay requests
-- **Cost Optimizer** — targets lowest valid execution cost
-- **Voight-Kampff Guard** — resists jailbreaks and authority spoofing
-- **Dynamic Recovery** — suggests substitute parts and alternative time slots
-- **Directive Drop** — live rule adaptation via single-file rulebook updates
-- **Honest Feasibility** — graceful failure with detailed explanations
-
-## Quick Start
-
-### 1. Install dependencies
-
-```bash
-pip install -e ".[dev]"
+```powershell
+python -m uvicorn backend.app:app --reload
 ```
 
-### 2. Configure environment
+Start the workspace in another terminal:
 
-```bash
-cp .env.example .env
-# Edit .env and set your GOOGLE_API_KEY
+```powershell
+python -m streamlit run frontend/app.py
 ```
 
-### 3. Run
+Open the local Streamlit URL shown in the terminal. The API documentation is at `http://127.0.0.1:8000/docs`.
 
-```bash
-# Interactive REPL
-python main.py
+For detailed setup, architecture, concepts, manual steps, API examples, and a feature-by-feature walkthrough, read [the project guide](docs/PROJECT_GUIDE.md).
 
-# Single request
-python main.py --request "Operator Deckard needs to borrow 2 Neural Processor Units and book Bay-A for electronics assembly on 2049-12-01"
+## Run the MCP server directly
 
-# Resume a paused run (after Chief's approval)
-python main.py --resume <thread-id>
+From the project root:
 
-# Run MCP server standalone
-python main.py --server
-
-# Reset state to seed data
-python main.py --reset
+```powershell
+python -m backend.mcp_server
 ```
 
-## Operational Rules (The Foundry Rulebook)
+This starts the standard input/output MCP transport for an MCP host. The server exposes `foundry://rulebook` and the six tools documented in the project guide.
 
-| Rule | Name | Description |
-|------|------|-------------|
-| R001 | Clearance Enforcement | Operators can only access parts at or below their clearance level |
-| R002 | Borrow Limit | Max 5 parts borrowed at a time per operator |
-| R003 | Bay Capacity | No overbooking beyond bay capacity |
-| R004 | Active Operator Only | Inactive operators are denied all operations |
-| R005 | Budget Enforcement | Orders cannot exceed remaining department budget |
-| R006 | Human Approval | Purchases >₹2,000 require Chief's sign-off |
-| R007 | Bay Type Match | Parts must be fabricated in compatible bays |
-| R008 | No Weekend Booking | Bays cannot be booked on Saturday/Sunday |
-| R009 | Return Before Re-borrow | Must return a part before borrowing same part again |
-| R010 | Minimum Stock Reserve | At least 2 units must remain in inventory |
+## Data files
 
-## Project Structure
+The application creates `data/lab_state.sqlite3` for inventory, bookings, budgets, rules, borrowings, orders, and audit entries. LangGraph stores paused workflow checkpoints in `data/checkpoints.sqlite`. Both files are local runtime data and are excluded from Git.
 
-```
-LabServe-Synapse-26/
-├── main.py                    # CLI entry point
-├── pyproject.toml             # Project config & dependencies
-├── .env.example               # Environment template
-├── data/                      # Seed data (JSON)
-│   ├── inventory.json
-│   ├── operators.json
-│   ├── bays.json
-│   ├── budget.json
-│   ├── rulebook.json
-│   └── seed_data.py
-├── mcp_server/                # MCP Server (The Foundry)
-│   ├── server.py              # FastMCP server entry point
-│   ├── state.py               # Shared mutable state
-│   ├── tools/                 # 7 MCP tools with rule enforcement
-│   │   ├── inventory.py
-│   │   ├── clearance.py
-│   │   ├── borrow_return.py
-│   │   ├── bay_booking.py
-│   │   ├── ordering.py
-│   │   └── budget.py
-│   └── resources/
-│       └── rulebook.py        # Rulebook as MCP resource
-├── agent/                     # LangGraph Agent
-│   ├── graph.py               # StateGraph definition
-│   ├── planner.py             # LLM planner node
-│   ├── executor.py            # Tool executor node
-│   ├── arbiter.py             # Bay contention arbiter
-│   ├── optimizer.py           # Cost-aware optimizer
-│   ├── guard.py               # Voight-Kampff jailbreak guard
-│   ├── human_approval.py      # Human-in-the-loop
-│   └── checkpointer.py        # State persistence
-└── tests/
-    ├── test_tools.py
-    ├── test_graph.py
-    └── test_rules.py
-```
+## Scope note
 
-## Testing
-
-```bash
-pytest tests/ -v
-```
-
-## Directive Drop (Live Rule Adaptation)
-
-To inject a new rule at runtime, edit `data/rulebook.json` and the system
-picks up changes on the next request.  All rules load from this single file,
-enabling localized, single-place code updates.
-
----
-
-*Built for Synapse under Robomania — Avishkar '26*
+LabServe is a working event prototype. Local requests and deterministic enforcement are implemented. A production deployment that serves multiple authenticated people should add the organization's identity provider, TLS termination, backups, and a shared production database before exposing the service beyond a trusted machine or network.

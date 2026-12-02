@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local operational state and workflow checkpoints
+data/*.sqlite
+data/*.sqlite3
+data/*.sqlite-*
