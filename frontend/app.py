@@ -217,7 +217,10 @@ with left:
         final = run_data.get("final_output") or {}
         if final.get("message"):
             if final.get("status") == "INFEASIBLE":
-                st.error(final["message"])
+                if "already booked during" in final["message"]:
+                    st.warning(final["message"])
+                else:
+                    st.error(final["message"])
             elif final.get("status") == "REJECTED":
                 st.warning(final["message"])
             elif final.get("status") == "COMPLETED":
